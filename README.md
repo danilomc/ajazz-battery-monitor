@@ -60,7 +60,17 @@ Projetado para mouses sem fio Ajazz que utilizam o ecossistema de software Ajazz
 
 ## Instalação e Requisitos
 
-### Requisitos:
+### Opção Recomendada: Executável (Instalador)
+1. Execute **`Instalar_AjazzBatteryMonitor.exe`** (gerado em `dist/`).
+2. O instalador copia `AjazzBatteryMonitor.exe` e `Desinstalar_AjazzBatteryMonitor.exe` para `%LOCALAPPDATA%\AjazzBatteryMonitor`, cria atalho no Menu Iniciar, registra **`Ajazz Mouse Battery Monitor`** na aba **Aplicativos de Inicialização** do Windows e adiciona o programa ao **Painel de Controle / Configurações**.
+3. Para desinstalar, execute **`Desinstalar_AjazzBatteryMonitor.exe`** ou remova **Ajazz Mouse Battery Monitor** pelas Configurações do Windows.
+4. Para gerar os executáveis a partir do código-fonte:
+   ```powershell
+   pip install -r requirements.txt pyinstaller
+   python build.py
+   ```
+
+### Requisitos (Execução via Python):
 - **Windows 10** ou **Windows 11** (64-bit)
 - **Python 3.8+** instalado com a opção *"Add Python to PATH"* habilitada.
 

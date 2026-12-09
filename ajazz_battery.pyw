@@ -23,14 +23,23 @@ import pystray
 from ajazz_mouse import get_ajazz_mouse_status, invalidate_hid_cache
 
 # Paths
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+IS_FROZEN = getattr(sys, "frozen", False)
+LOCAL_APP_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+    "AjazzBatteryMonitor",
+)
+if IS_FROZEN:
+    os.makedirs(LOCAL_APP_DIR, exist_ok=True)
+    APP_DIR = LOCAL_APP_DIR
+else:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
 CONFIG_FILE = os.path.join(APP_DIR, "config.json")
 LOG_FILE = os.path.join(APP_DIR, "ajazz_battery.log")
 DRIVER_EXE = r"C:\Program Files (x86)\AJAZZ\AJAZZ Driver (X)\AJAZZ Driver (X).exe"
 REG_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-REG_APP_NAME = "AjazzBatteryMonitor"
-LOCAL_AUTOSTART_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "AjazzBatteryMonitor")
-LOCAL_AUTOSTART_VBS = os.path.join(LOCAL_AUTOSTART_DIR, "autostart.vbs")
+REG_APP_NAME = "Ajazz Mouse Battery Monitor"
+LOCAL_AUTOSTART_VBS = os.path.join(LOCAL_APP_DIR, "autostart.vbs")
 
 def log(msg):
     try:
@@ -78,34 +87,42 @@ def is_autostart_enabled():
 def set_autostart(enable=True):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            try:
+                winreg.DeleteValue(key, "AjazzBatteryMonitor")
+            except FileNotFoundError:
+                pass
+
             if enable:
-                pythonw_exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-                if not os.path.exists(pythonw_exe):
-                    pythonw_exe = sys.executable
-                script_path = os.path.abspath(__file__)
-                work_dir = os.path.dirname(script_path)
+                if IS_FROZEN:
+                    cmd = f'"{sys.executable}"'
+                else:
+                    pythonw_exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+                    if not os.path.exists(pythonw_exe):
+                        pythonw_exe = sys.executable
+                    script_path = os.path.abspath(__file__)
+                    work_dir = os.path.dirname(script_path)
 
-                os.makedirs(LOCAL_AUTOSTART_DIR, exist_ok=True)
-                vbs_content = (
-                    'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
-                    'Set WshShell = CreateObject("WScript.Shell")\r\n'
-                    f'scriptPath = "{script_path}"\r\n'
-                    f'pythonwExe = "{pythonw_exe}"\r\n'
-                    f'workDir = "{work_dir}"\r\n'
-                    'Dim i\r\n'
-                    'For i = 1 To 45\r\n'
-                    '    If fso.FileExists(scriptPath) Then Exit For\r\n'
-                    '    WScript.Sleep 2000\r\n'
-                    'Next\r\n'
-                    'If fso.FileExists(scriptPath) Then\r\n'
-                    '    WshShell.CurrentDirectory = workDir\r\n'
-                    '    WshShell.Run Chr(34) & pythonwExe & Chr(34) & " " & Chr(34) & scriptPath & Chr(34), 0, False\r\n'
-                    'End If\r\n'
-                )
-                with open(LOCAL_AUTOSTART_VBS, "w", encoding="utf-16") as f:
-                    f.write(vbs_content)
+                    os.makedirs(LOCAL_APP_DIR, exist_ok=True)
+                    vbs_content = (
+                        'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+                        'Set WshShell = CreateObject("WScript.Shell")\r\n'
+                        f'scriptPath = "{script_path}"\r\n'
+                        f'pythonwExe = "{pythonw_exe}"\r\n'
+                        f'workDir = "{work_dir}"\r\n'
+                        'Dim i\r\n'
+                        'For i = 1 To 45\r\n'
+                        '    If fso.FileExists(scriptPath) Then Exit For\r\n'
+                        '    WScript.Sleep 2000\r\n'
+                        'Next\r\n'
+                        'If fso.FileExists(scriptPath) Then\r\n'
+                        '    WshShell.CurrentDirectory = workDir\r\n'
+                        '    WshShell.Run Chr(34) & pythonwExe & Chr(34) & " " & Chr(34) & scriptPath & Chr(34), 0, False\r\n'
+                        'End If\r\n'
+                    )
+                    with open(LOCAL_AUTOSTART_VBS, "w", encoding="utf-16") as f:
+                        f.write(vbs_content)
 
-                cmd = f'wscript.exe "{LOCAL_AUTOSTART_VBS}"'
+                    cmd = f'wscript.exe "{LOCAL_AUTOSTART_VBS}"'
                 winreg.SetValueEx(key, REG_APP_NAME, 0, winreg.REG_SZ, cmd)
                 log(f"Autostart registrado: {cmd}")
             else:
@@ -514,11 +531,13 @@ class AjazzBatteryApp:
         my_pid = os.getpid()
         for p in psutil.process_iter(['pid', 'name', 'cmdline']):
             try:
-                if p.info['pid'] != my_pid and p.info['name'] and 'python' in p.info['name'].lower():
-                    cmd = " ".join(p.info.get('cmdline') or [])
-                    if 'ajazz_battery.pyw' in cmd:
-                        log(f"Finalizando instância anterior (PID {p.info['pid']})")
-                        p.terminate()
+                if p.info['pid'] == my_pid:
+                    continue
+                pname = (p.info.get('name') or '').lower()
+                cmd = " ".join(p.info.get('cmdline') or []).lower()
+                if 'ajazzbatterymonitor.exe' in pname or 'ajazz_battery.pyw' in cmd:
+                    log(f"Finalizando instância anterior (PID {p.info['pid']})")
+                    p.terminate()
             except Exception:
                 pass
 
@@ -527,7 +546,7 @@ class AjazzBatteryApp:
         self.icon = pystray.Icon(
             "AjazzBatteryMonitor",
             initial_img,
-            "Ajazz Battery Monitor - Conectando...",
+            "Ajazz Mouse Battery Monitor - Conectando...",
             menu=self.build_menu()
         )
 
